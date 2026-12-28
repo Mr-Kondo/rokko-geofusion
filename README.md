@@ -2,85 +2,40 @@
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Mr-Kondo/rokko-geofusion/blob/main/notebooks/geofusion_demo.ipynb)
 
-LiDAR-derived terrain × aerial imagery × GIS × GeoAI for one geographic area,
-on one explicit coordinate reference system.
+標高、航空写真、地理情報システム（GIS）のデータを同じ座標系にそろえ、地形と土地被覆を分析するツールです。既定の対象範囲（ROI）は、神戸大学の六甲台キャンパス周辺の 2 km 四方です。中心は北緯 34.7284°、東経 135.2348°です。別の地域を分析するには、`configs/rokko.yaml` の `roi` を変更し、必要に応じて分析用の座標系 `crs.projected` を設定します。
 
-The default area is the **Kobe University Rokkodai campus** and its
-surroundings (34.7284 N, 135.2348 E, ±1 km). Analysing somewhere else is a
-change to `configs/rokko.yaml` and nothing else.
+標高から傾斜、斜面方位、局所起伏、陰影図、点群を作り、航空写真を SegFormer で分類します。地形、航空写真、画像分類、GIS の情報を 1 m 四方のセルに統合します。PointNet では、これらの情報が点群の特徴にどう影響するかを比較します。画像を読む VLM と、結果を報告書にまとめる LLM は、既定ではローカルモデルを使います。
 
-```
-              Google Colab  (run · compare · visualise)
-                            │
-                  Geographic ROI selection
-                            │
-        ┌───────────────────┼───────────────────┐
-        ▼                   ▼                   ▼
-     DEM / DSM          Orthophoto          GIS vectors
-   (GSI elevation      (GSI seamless         (OSM via
-      tiles)              photo)             Overpass)
-        │                   │                   │
-        ▼                   ▼                   ▼
-   point cloud        semantic seg.       spatial masks
-   terrain derivs     (SegFormer)         + attributes
-        │                   │                   │
-        └───────────────────┼───────────────────┘
-                            ▼
-                  multimodal fusion  (one row per cell)
-                            │
-                ┌───────────┼───────────┐
-                ▼           ▼           ▼
-          point cloud ML   VLM         LLM
-          (PointNet,    (visual      (integrated
-           self-sup.)   reading)      reasoning)
-                            ▼
-                      GeoAI output
-```
+| 処理           | 六甲台での出力                                                 |
+| -------------- | -------------------------------------------------------------- |
+| 標高・地形     | 5 m メッシュ、標高 26.7〜512.0 m、傾斜の平均 14.2°・最大 65.7° |
+| 航空写真       | 解像度 0.5 m、4,020 × 4,020 ピクセルの RGB 画像                |
+| GIS            | 建物 1,538 件、道路 970 件、水域 50 件、土地利用 98 件         |
+| 点群           | 航空写真で着色した 161,604 点（LAZ）                           |
+| 画像分類       | 6 クラスの分類結果と信頼度                                     |
+| データ統合     | 4,040,100 セル、19 列の特徴量と分類結果                        |
+| 点群の機械学習 | 1,680 タイルについて 4 種類の特徴量を比較                      |
 
-## What it actually does
+六甲台での標高と航空写真の取得範囲は、いずれも ROI の 100% でした。
 
-| Stage | Output | Status on the default ROI |
-|---|---|---|
-| DEM acquisition | 5 m elevation raster, EPSG:6673 | 100 % coverage, 26.7–512.0 m |
-| Orthophoto | 0.5 m RGB raster | 100 % coverage, 4020 × 4020 px |
-| GIS | building / road / water / landuse | 1538 / 970 / 50 / 98 features |
-| Point cloud | RGB cloud, LAZ | 161,604 points |
-| Terrain | slope, aspect, relief, hillshade, nDSM | slope mean 14.2°, max 65.7° |
-| Segmentation | class + confidence raster | LoveDA SegFormer, 6 classes |
-| Fusion | per-cell feature table + fused class | 4,040,100 cells, 19 columns |
-| Point cloud ML | tile embeddings, clusters, metrics | 1680 tiles, 4 feature sets |
-| VLM / LLM | structured visual reading + report | local Qwen3-VL on the GPU, no API key |
-| Validation | V1–V6 spatial checks | 5 pass, 2 unavailable (need a DSM) |
+## 使い方
 
-## Install
+### Google Colab
+
+[デモノートブック](https://colab.research.google.com/github/Mr-Kondo/rokko-geofusion/blob/main/notebooks/geofusion_demo.ipynb)を開き、上から順に実行します。セル 01 でリポジトリを取得してパッケージをインストールします。フォークを使う場合は、このセルの `REPO_URL` を変更します。
+
+### コマンドライン
+
+Python 3.10 以降が必要です。動作確認の基準は Colab と同じ Python 3.12 です。さらに新しいバージョンでは rasterio や geopandas のビルド済みパッケージがまだ提供されていないことがあります。
 
 ```bash
 git clone https://github.com/Mr-Kondo/rokko-geofusion.git && cd rokko-geofusion
-python -m venv .venv && source .venv/bin/activate     # Python 3.10+
+python -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]"
 python scripts/check_environment.py --config configs/rokko.yaml
 ```
 
-Extras: `pointcloud` (LAZ I/O), `ml` (torch + transformers + scikit-learn),
-`ai` (Anthropic SDK), `viz` (matplotlib/plotly/folium/ipyleaflet), `dev`
-(pytest + ruff), `all` (everything).
-
-Python 3.12 is the reference version (it matches Colab). Very new interpreters
-may not have wheels for rasterio/geopandas yet.
-
-## Use it
-
-### Colab
-
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Mr-Kondo/rokko-geofusion/blob/main/notebooks/geofusion_demo.ipynb)
-
-Open [`notebooks/geofusion_demo.ipynb` in Colab](https://colab.research.google.com/github/Mr-Kondo/rokko-geofusion/blob/main/notebooks/geofusion_demo.ipynb) and run it top to bottom (cell 01 clones
-this repository and installs the package; change `REPO_URL` there if you work
-from a fork). The notebook installs the package, runs the pipeline stage
-by stage and displays the results. It contains **no processing logic** — that
-rule is enforced by `tests/test_pipeline.py`.
-
-### Command line
+`all` には `pointcloud`（LAZ 入出力）、`ml`（機械学習）、`ai`（Anthropic SDK）、`viz`（可視化）が含まれます。必要な機能だけを入れるには、`all` を該当する名前に置き換えます。
 
 ```bash
 python scripts/run_pipeline.py --config configs/rokko.yaml --stage all
@@ -88,24 +43,7 @@ python scripts/run_pipeline.py --config configs/rokko.yaml --stage fusion
 python scripts/run_pipeline.py --list-stages
 ```
 
-Every stage also runs standalone, which is the fast path when debugging one
-step:
-
-```bash
-python scripts/download_lidar.py     --config configs/rokko.yaml
-python scripts/download_imagery.py   --config configs/rokko.yaml
-python scripts/download_gis.py       --config configs/rokko.yaml
-python scripts/colorize_pointcloud.py --config configs/rokko.yaml
-python scripts/build_terrain.py      --config configs/rokko.yaml
-python scripts/segment_imagery.py    --config configs/rokko.yaml
-python scripts/fuse_modalities.py    --config configs/rokko.yaml
-python scripts/run_pointcloud_ml.py  --config configs/rokko.yaml
-python scripts/run_vlm.py            --config configs/rokko.yaml
-python scripts/run_llm.py            --config configs/rokko.yaml
-python scripts/validate.py           --config configs/rokko.yaml
-```
-
-Any configuration value can be overridden without editing the file:
+各工程のスクリプトは `scripts/` から個別に実行できます。設定ファイルを編集せずに値を変えるには、`--set` を使います。
 
 ```bash
 python scripts/run_pipeline.py --config configs/rokko.yaml --stage all \
@@ -114,420 +52,201 @@ python scripts/run_pipeline.py --config configs/rokko.yaml --stage all \
 
 ### Python API
 
+`analyze_roi` で新しい範囲のデータを取得して分析し、`summarize_subregion` で処理済み範囲の一部を再ダウンロードせずに集計します。集計範囲は西端、南端、東端、北端の順に指定します。
+
 ```python
 from rokko_geofusion.interactive import analyze_roi, summarize_subregion
 
-# A new area, end to end (downloads + full pipeline).
 analysis = analyze_roi(center=(34.7100, 135.2100), radius_m=500, name="kobe_port")
 print(analysis.summary())
-
-# A sub-box of the area already processed — instant, no downloads.
-stats = summarize_subregion(analysis.config, [135.2320, 34.7265, 135.2380, 34.7305])
+stats = summarize_subregion(analysis.config, [135.209, 34.709, 135.211, 34.711])
 ```
 
-## Data sources
+## データと座標系
 
-All endpoints below were verified against the live services during
-development; `tests/test_network.py` re-checks them so an upstream change
-fails loudly instead of looking like "no data for this ROI".
+| データ      | 取得元                                               | 内容                                                                                         |
+| ----------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 標高（DEM） | `cyberjapandata.gsi.go.jp/xyz/dem5a/{z}/{x}/{y}.txt` | 国土地理院の 5 m メッシュ。ズーム 15、256 × 256 の標高値を収めた CSV                         |
+| 標高の補完  | `.../xyz/dem/{z}/{x}/{y}.txt`                        | 5 m メッシュの欠損を DEM10B（10 m メッシュ、ズーム 14）で補完                                |
+| 航空写真    | `.../xyz/seamlessphoto/{z}/{x}/{y}.jpg`              | 全国のシームレス写真。代替は `ort`                                                           |
+| GIS         | `overpass-api.de/api/interpreter`                    | OpenStreetMap の地物。用途を明示する `User-Agent` が必要（未指定時は 406）。ミラーを設定済み |
+| カタログ    | `geospatial.jp/ckan/api/3/action/...`                | CKAN から候補データと取得 URL を検索                                                         |
 
-| Source | Endpoint | Notes |
-|---|---|---|
-| **DEM** | `cyberjapandata.gsi.go.jp/xyz/dem5a/{z}/{x}/{y}.txt` | GSI 5 m mesh, zoom 15, 256×256 CSV of orthometric heights |
-| **DEM fallback** | `.../xyz/dem/{z}/{x}/{y}.txt` | DEM10B, 10 m mesh, zoom 14, fills gaps in the 5 m product |
-| **Orthophoto** | `.../xyz/seamlessphoto/{z}/{x}/{y}.jpg` | nationwide seamless photo mosaic; `ort` is the alternative |
-| **GIS** | `overpass-api.de/api/interpreter` | needs a descriptive `User-Agent` (406 otherwise); mirrors configured |
-| **Catalogue** | `geospatial.jp/ckan/api/3/action/...` | used to *discover* datasets, never to guess a URL |
+標高と航空写真の出典は国土地理院、GIS データの出典は © OpenStreetMap contributors（ODbL）です。開発時に取得先の応答を確認しました。外部サービスの変更は `tests/test_network.py` で検出します。
 
-Attribution: elevation and imagery © 国土地理院 (GSI); vectors ©
-OpenStreetMap contributors, ODbL.
+### 地表面モデル（DSM）
 
-### About the DSM (important)
+既定では `lidar.dsm.provider: none` です。候補だった兵庫県の高精度 3D データは、開発時の CKAN 検索で該当データが見つからず、安定した公開ダウンロード URL を確認できませんでした。
 
-The brief names the Hyogo prefecture high-accuracy 3D dataset as the preferred
-LiDAR source. **No stable public download URL for it could be verified** — a
-CKAN search of `www.geospatial.jp` returns no matching dataset. Rather than
-invent a plausible URL, `lidar.dsm.provider` ships as `none`, and everything
-that depends on a DSM reports itself as *unavailable* with the reason:
+DSM がない場合、地面からの高さ（nDSM）を示す `ndsm.tif` と `object_height` の統計は生成されません。高さを使う統合ルールは `skipped`、空間検証 V3・V4 は `unavailable` になります。
 
-* `ndsm.tif` and `object_height` statistics are not produced;
-* the height-dependent fusion rules record themselves as **skipped**;
-* validation checks V3 and V4 report `unavailable`, never `pass`.
-
-To enable them, pick one:
+手元の GeoTIFF を使う場合は、次のように設定します。
 
 ```yaml
 lidar:
   dsm:
-    provider: local_raster           # a GeoTIFF you downloaded yourself
-    local: {path: data/raw/dsm.tif}
-```
-```yaml
-lidar:
-  dsm:
-    provider: local_xyz              # a regular-grid XYZ text file
-    local: {path: data/raw/dsm.xyz, crs: EPSG:6673}
-```
-```yaml
-lidar:
-  dsm:
-    provider: ckan                   # a catalogue resource you verified
-    ckan: {resource_url: "https://.../dsm.tif"}
+    provider: local_raster
+    local: { path: data/raw/dsm.tif }
 ```
 
-`python scripts/download_lidar.py --discover "<query>"` searches the catalogue
-and prints the candidate resources with their URLs.
+等間隔の XYZ データなら `provider: local_xyz` を指定し、`local` に `path` と `crs`（例 `EPSG:6673`）を書きます。確認済みの CKAN リソースを使う場合は `provider: ckan` と `ckan.resource_url` を指定します。候補は `python scripts/download_lidar.py --discover "<query>"` で検索できます。
 
-Because the shipped elevation source is a regular gridded product resampled
-from web tiles, **it is not raw LiDAR**. Every artefact records
-`is_true_lidar: false` and says so in its metadata sidecar.
+既定の標高データは、標高タイルを再サンプリングした格子です。この格子から作る点群では、LiDAR の生データに含まれる植生の立体構造、電線、建物の外壁は表現できません。既定の標高と点群のメタデータには `is_true_lidar: false` を記録します。
 
-## Coordinate reference systems
+### 座標参照系（CRS）
 
-Three roles are kept explicit at all times and all three live in the config:
+| 設定         | 既定値    | 用途                                       |
+| ------------ | --------- | ------------------------------------------ |
+| `geographic` | EPSG:4326 | 対象範囲の指定とウェブ地図                 |
+| `tile`       | EPSG:3857 | XYZ タイルの取得                           |
+| `projected`  | EPSG:6673 | 全分析で使う JGD2011 / 平面直角座標系 V 系 |
 
-| Role | Default | Used for |
-|---|---|---|
-| `geographic` | EPSG:4326 | how you specify the ROI, and web maps |
-| `tile` | EPSG:3857 | the XYZ pyramids we download |
-| `projected` | EPSG:6673 | **all** analysis (JGD2011 / Japan Plane Rectangular CS V) |
+各ラスタを分析用の座標系に一度だけ再投影し、共通の格子（`crs.grid_snap_m`、既定 10 m）にそろえます。これにより 0.5 m の航空写真と 5 m の DEM の外縁が一致します。解像度ごとに格子をそろえていたときは、縁の 801 点で色を取得できなかったため、`tests/test_crs.py` で再発を防いでいます。実装内の EPSG コードは `config.py` に限ります。
 
-Two rules make the products interoperable:
+## 分析と検証
 
-1. every raster is reprojected **once**, explicitly, onto the projected CRS;
-2. every grid snaps to a shared lattice (`crs.grid_snap_m`, default 10 m), so
-   a 0.5 m orthophoto and a 5 m DEM have identical outer bounds and nest
-   exactly.
+### 画像分類とデータ統合
 
-Rule 2 exists because of a real bug: with per-resolution snapping the coarse
-DEM stuck out past the finer orthophoto and 801 edge points sampled no colour
-at all. `tests/test_crs.py` guards against its return.
+既定の画像分類モデルは、解像度 0.3 m の航空写真データセット LoveDA で調整した `IgorNer/segformer-b5-loveda` です。プロジェクトのクラスとはラベル名で対応付けるため、Hugging Face の別のセマンティックセグメンテーションモデルも指定できます。汎用の ADE20K モデルは高速ですが、真上から撮った画像では精度が下がります。
 
-No EPSG code appears anywhere in `src/` except `config.py`; a test enforces it.
+既定モデルが公開する `id2label` は、学習済みのクラス番号とずれています。公開時のクラス 0 は六甲台で一度も予測されませんでした。`segmentation.label_overrides` で対応を補正した結果は次のとおりです。`python scripts/validate.py --check SEG` で確認できます。
 
-## Layout
+| ラベルの対応 | 建物の IoU | 建物の再現率 | 道路の適合率 |
+| ------------ | ---------- | ------------ | ------------ |
+| 公開時       | 0.038      | 0.18         | 0.12         |
+| 補正後       | 0.259      | 0.78         | 0.78         |
 
-```
-configs/rokko.yaml        every URL, EPSG code, threshold and model id
-scripts/*.py              one thin CLI per stage + run_pipeline.py
-src/rokko_geofusion/      all processing logic
-  config.py  crs.py  environment.py  paths.py  pipeline.py
-  report.py  interactive.py  validation.py
-  io/  lidar/  imagery/  gis/  terrain/  segmentation/
-  fusion/  pointcloud_ml/  vlm/  llm/  visualization/  utils/
-notebooks/                the Colab demo (generated by tools/build_notebook.py)
-data/raw|interim|processed    inputs and intermediates (gitignored)
-outputs/<roi>/            figures, metrics, reports, rasters, cloud (gitignored)
-tests/                    unit + spatial-consistency tests
+これは別に取得した OSM の地物との照合結果です。六甲台全体の分類精度は未評価です。学習データは中国の航空写真なので、日本で使う際には地域差があります。六甲台では不透水面を過大に分類し、水域の適合率も低めでした。データ統合では OSM の水域を優先します。
+
+統合表には、1 m 四方のセルごとに 1 行を記録します。`rule` からセルの分類に使ったルールを確認できます。六甲台では GIS データにより、画像分類が見逃した道路 484,236 セルと建物 87,797 セルを補いました。
+
+```text
+x, y, z, r, g, b, elevation, object_height, slope, aspect, relief,
+image_class, image_confidence, in_building, on_road, in_water,
+building_height_osm, fused_class, rule
 ```
 
-Outputs are ROI-scoped: `outputs/rokkodai_34.72840_135.23480_r1000/…`, so two
-areas never overwrite each other and re-running one reproduces its paths.
+DSM がない場合、建物 2.5 m 以上、高木 3 m 以上、道路 1 m 以下の判定は省略します。`metrics/fusion.json` に `skipped`、ログに `RULE NOT APPLIED` を記録します。
 
-Every artefact has a `<name>.meta.json` sidecar recording CRS, source,
-resolution, acquisition details, processing parameters and the configuration
-fingerprint.
+OSM の建物形状は屋根の輪郭で、高さタグがあるのは一部です。高さの出典は `height_source` に記録します。OSM のリレーションからポリゴンを作る際は外周のみを使うため、中庭は建物に含まれます。
 
-## Milestones
+### 点群の機械学習
 
-| # | Milestone | Delivered |
-|---|---|---|
-| 0 | Repository / runtime | typed config, resource detection, logging, metadata, CLI |
-| 1 | Data acquisition | GSI elevation + imagery, OSM, CKAN discovery, HTTP cache |
-| 2 | CRS / preprocessing | CrsManager, RoiGeometry, shared grid lattice |
-| 3 | 2D + 3D MVP | RGB point cloud, folium map, plotly cloud |
-| 4 | Terrain analysis | slope, aspect, relief, hillshade, nDSM, statistics |
-| 5 | Image segmentation | tiled SegFormer with a blended overlap and an OOM ladder |
-| 6 | Multimodal fusion | 19-column per-cell table, auditable rule engine |
-| 7 | Point cloud ML | PointNet, self-supervised, four feature sets compared |
-| 8 | VLM | rendered views, numbers forbidden, structured output |
-| 9 | LLM | Measured / Observed / Inferred / Uncertain report |
-| 10 | Interactive GeoAI | `analyze_roi`, `summarize_subregion`, map selection |
-| 11 | End-to-end validation | V1–V6 + segmentation cross-check |
+統合表から対象範囲をタイルに分け、ボクセル化してから点を抽出します。同じ点群に与える特徴量を変え、4 種類のセットを比較します。各セットでは同じタイルからデータ拡張で 2 つの入力を作り、NT-Xent 損失で PointNet を自己教師あり学習させます。
 
-## Validation
+正解ラベルがないため、クラスタの分かれ具合を示すシルエット係数と、統合クラスとの一致度を示す調整済み相互情報量（AMI）を比較します。
 
-`python scripts/validate.py --config configs/rokko.yaml` writes
-`outputs/<roi>/metrics/validation.{json,md}`.
+六甲台での結果は、50 m 四方の 1,680 タイル、各 4,096 点、20 エポックで測定しました。
 
-| Check | Question | Result on the default ROI |
-|---|---|---|
-| **V1** | do the imagery and the GIS vectors describe the same ground? | **pass** — best-overlap offset between predicted and mapped buildings is **0.0 m** |
-| **V2** | are all rasters on one lattice? | **pass** — 4 rasters, one origin, EPSG:6673 |
-| **V3** | is DSM ≥ DEM? | *unavailable* — no DSM configured |
-| **V4** | do mapped buildings sit on high nDSM? | *unavailable* — needs a DSM |
-| **V5** | does the RGB cloud from above match the orthophoto? | **pass** — 161,604 points, **0 uncoloured**, R = 1.0000 |
-| **V6** | does re-running reproduce the result? | **pass** — bit-identical recompute; results digest `5e8cd2bb14ce6077` |
-| **SEG** | do the predicted classes agree with independent OSM geometry? | **pass** — building recall 0.78, road precision 0.78 |
+| 特徴量セット                 | 入力（累積）                                              | チャネル数 | 最終損失 | シルエット係数 | AMI   |
+| ---------------------------- | --------------------------------------------------------- | ---------- | -------- | -------------- | ----- |
+| A `xyz`                      | 座標                                                      | 3          | 0.116    | 0.415          | 0.184 |
+| B `xyz_rgb`                  | 色を追加                                                  | 6          | 0.156    | 0.354          | 0.194 |
+| C `xyz_rgb_terrain`          | 傾斜、斜面方位の sin・cos、局所起伏、高さとその有無を追加 | 12         | 0.135    | 0.222          | 0.196 |
+| D `xyz_rgb_terrain_semantic` | 信頼度で重み付けした画像分類と GIS フラグを追加           | 20         | 0.127    | 0.215          | 0.229 |
 
-## Reproducibility
+特徴量を加えると AMI は上がり、シルエット係数は下がりました。D には統合クラスの算出にも使った画像分類が含まれるため、AMI が高く出やすくなります。
 
-`V6` reports two digests, because "the same result" means different things on
-one machine and across machines:
+傾斜などの特徴量は回転や微小な位置ずれで変わらないため、同じタイルを容易に識別できていました。その状態では損失が 0.003 まで下がり、特徴量を増やすと評価指標が悪化しました。`pointcloud_ml.augment_feature_dropout` は、対策として入力ごとに座標以外のチャネルを一部隠します。
 
-| digest | hashes | compare it |
-|---|---|---|
-| bitwise (`bitwise_digest`) | the raw bytes of slope and aspect, computed twice | within one machine — this is the pass/fail test |
-| results (`digest`) | area-wide float64 count / mean / std of elevation, slope and local relief, rounded to 3 decimals, plus the config fingerprint and the grid | **across machines** — Colab and a laptop should print the same value |
+1 タイル当たりの点数は、GPU メモリが 9 GB 以上なら 4,096、Apple シリコンなら 2,048、CPU なら 1,024 が目安です。上限は `pointcloud_ml.num_points` です。実際の点数とバッチサイズを結果に記録します。比較に使うタイルは機種間で共通です。
 
-Raw float bytes are not portable: resampling and `libm` differ in the last bit
-between CPUs and library builds, so the bitwise digest of the same ROI differs
-between Colab and macOS even with an identical config. Rounded *per-cell*
-statistics are not portable either — GSI heights are quantised to 1 cm, so a
-median or a maximum can sit exactly on a rounding boundary. Area-wide means and
-standard deviations average that noise away: under simulated last-bit noise
-(DEM ±1/±4/±16 ulp, slope ±2 ulp) the results digest was identical in 20 of 20
-trials, while a 1 cm shift of the whole DEM, a 1 m change over part of the
-area, or any config change still alters it. The hashed inputs are stored as
-`digest_inputs` in `validation.json`, so two runs that disagree can be diffed
-field by field. Aspect is treated as undefined where the gradient is below
-`1e-4` (about 0.006°), not only where it is exactly zero, so that numerically
-flat ground cannot flip between "flat" and a random direction.
+### VLM と LLM
 
-The default ROI gives results digest `5e8cd2bb14ce6077` (config fingerprint
-`d7f8420a356ecdaa`). Two stages were additionally measured across *separate*
-runs on the same machine:
+既定の `provider: local` では、Qwen3-VL（Apache-2.0）を両工程で使います。API キーは不要で、推論データは実行環境の外に送信されません。`model: auto` は `local_models.auto_tiers` に従ってモデルを選びます。判定には、CUDA では VRAM を、Apple シリコンではユニファイドメモリの半分を使います。
 
-| stage | repeat-run result |
-|---|---|
-| segmentation (SegFormer on MPS) | **0 of 16,160,400 cells differ** |
-| fusion (4,040,100 cells) | rule counts and class fractions identical |
+| 判定に使うメモリ       | モデル                      | 重みの容量 |
+| ---------------------- | --------------------------- | ---------- |
+| 30 GB 以上             | `Qwen/Qwen3-VL-8B-Instruct` | 17.5 GB    |
+| 12 GB 以上、30 GB 未満 | `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB     |
+| 12 GB 未満、または CPU | `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB     |
 
-GeoTIFF *file* hashes do change between runs: the metadata sidecar is also
-written into the TIFF tags and carries `created_utc`. Compare pixel content or
-the metrics JSON, not file bytes.
+対応 GPU では bf16、T4 では fp16 で実行します。`auto` の代わりに Hugging Face のモデル ID を指定でき、`llm.model` にはテキスト専用モデルも使えます。外部 API を使う場合は `provider: anthropic` または `provider: openai` と、モデル名、API キーを指定します。
 
-One caveat worth knowing: fixing the segmentation blend-window floor (tile
-corners were weighted 0.0025 instead of 0.05) shifted roughly 0.005 % of fused
-cells at class boundaries. Small changes to blending weights move a few
-argmax decisions; that is expected, and it is why the rule counts are recorded
-in `metrics/fusion.json` rather than being left implicit.
+VLM の入力は、航空写真、着色点群、標高、傾斜、nDSM、分類結果を描いた画像です。画像には単位と座標系を添えます。出力は数値を含まない構造化データです。
 
-## Segmentation and its limits
+LLM は Python で集計した数値と VLM の所見を受け取ります。計測（Measured）、観察（Observed）、推論（Inferred）、不確かさ（Uncertain）を分けて報告します。試験では、4B モデルが範囲全体の標高差（実際は 485 m）として、局所起伏の最大値（50 m）を報告したことがあります。入力には標高範囲と局所起伏の定義を明記しています。計測欄は `reports/analysis_payload.json` と照合してください。
 
-The default checkpoint is `IgorNer/segformer-b5-loveda`, fine-tuned on LoveDA
-(0.3 m aerial imagery), which is in-domain for an orthophoto. Labels are mapped
-onto the project classes **by name**, so any HuggingFace semantic-segmentation
-checkpoint can be substituted — including a general-purpose ADE20K one, which
-is much faster and markedly worse from nadir.
-
-**A measured correction is configured.** That checkpoint publishes an
-`id2label` that does not match the class indices its head learned. Scored
-against independent OSM geometry over this ROI:
-
-| interpretation | building IoU | building recall | road precision |
-|---|---|---|---|
-| as published | 0.038 | 0.18 | 0.12 |
-| corrected (`label_overrides`) | **0.259** | **0.78** | **0.78** |
-
-and the published class 0 is never predicted at all, which is what an ignore
-class does. The correction lives in `segmentation.label_overrides` with the
-evidence in the config comment; reproduce it with
-`python scripts/validate.py --check SEG`.
-
-No accuracy figure is claimed for this area. Residual known issues: the model
-over-calls impervious surfaces, its water class has low precision (the fusion
-prefers mapped water for that reason), and LoveDA is Chinese imagery, so
-Japanese urban texture is still a domain shift.
-
-## Fusion
-
-One row per 1 m cell: `x, y, z, r, g, b, elevation, object_height, slope,
-aspect, relief, image_class, image_confidence, in_building, on_road, in_water,
-building_height_osm, fused_class, rule`.
-
-`rule` records **which rule** assigned the class, so any cell can be traced to
-its evidence. On the default ROI the GIS layers contribute 484,236 road cells
-and 87,797 building cells that the image model alone missed — that is the
-fusion earning its place.
-
-Height-dependent rules (`building height ≥ 2.5 m`, `tall vegetation ≥ 3 m`,
-`road ≤ 1 m`) cannot be evaluated without a DSM. They are recorded as
-**skipped** in `metrics/fusion.json` and logged as `RULE NOT APPLIED`, never
-treated as satisfied.
-
-## Point cloud ML
-
-`ROI → spatial tile → voxelisation → sampling → mini batch → PointNet`, as
-specified. The fusion table is the source, so the four feature sets are the
-same points with more channels:
-
-| set | channels |
-|---|---|
-| A `xyz` | geometry only |
-| B `xyz_rgb` | + colour |
-| C `xyz_rgb_terrain` | + slope, aspect (sin/cos), relief, height (+ a *known* flag) |
-| D `xyz_rgb_terrain_semantic` | + image class (confidence-weighted) and GIS flags |
-
-There is **no labelled ground truth for this area**, so no supervised accuracy
-is reported. The encoder is trained self-supervised (NT-Xent over augmented
-views) and evaluated by silhouette score and by adjusted mutual information
-against the independently derived fused classes.
-
-The number of points sampled per tile follows the detected hardware
-(`environment.make_resource_profile`), capped by `pointcloud_ml.num_points`:
-4096 on a GPU with 9 GB or more, such as a T4, L4 or A100; 2048 on Apple
-silicon; 1024 on a CPU. The out-of-memory ladder lowers it further (batch size,
-then point count, then the CPU). Each result records the `num_points` and
-`batch_size` actually used; the set of tiles itself does not depend on the
-hardware, so runs on different machines compare the same tiles.
-
-Result on the default ROI (1680 tiles of 50 m, 4096 points each, as a GPU
-runtime samples them, 20 epochs):
-
-| feature set | channels | final loss | silhouette | AMI vs fused class |
-|---|---|---|---|---|
-| A `xyz` | 3 | 0.116 | **0.415** | 0.184 |
-| B `xyz_rgb` | 6 | 0.156 | 0.354 | 0.194 |
-| C `xyz_rgb_terrain` | 12 | 0.135 | 0.222 | 0.196 |
-| D `xyz_rgb_terrain_semantic` | 20 | 0.127 | 0.215 | **0.229** |
-
-Agreement with the fused classes rises monotonically as modalities are added,
-while silhouette falls: richer inputs buy semantic alignment at the cost of
-globular embedding structure.
-
-**A confound had to be fixed to get that result.** Channels such as slope or a
-class one-hot are invariant to rotation and jitter, so with only geometric
-augmentation the two views of a tile stayed trivially identifiable: the
-contrastive loss collapsed to 0.003 and the richer feature sets scored *worse*
-on every metric — an artefact of the objective, not a property of the features.
-`pointcloud_ml.augment_feature_dropout` blanks whole non-geometry channels per
-view, which keeps the task non-trivial (loss 0.12–0.16 across all four sets).
-
-Set D contains the image semantics the fused classes were partly derived from,
-so its AMI is inflated by construction. That caveat is attached to its result
-row and printed by the CLI; it is not evidence that the model learned more.
-
-## VLM and LLM
-
-By default both stages run an **open-weights model on this machine's GPU**
-(`provider: local`): Qwen3-VL, Apache-2.0. No API key is needed and no data
-leaves the runtime. One checkpoint serves both stages: the VLM gives it the
-rendered views, the LLM gives it text only.
-
-`model: auto` picks the size from the accelerator memory actually detected,
-using `local_models.auto_tiers` in the config:
-
-| detected memory | e.g. | model | weights |
-|---|---|---|---|
-| >= 30 GB | A100 40/80 GB | `Qwen/Qwen3-VL-8B-Instruct` | 17.5 GB |
-| >= 12 GB | T4 16 GB, L4 24 GB | `Qwen/Qwen3-VL-4B-Instruct` | 8.9 GB |
-| smaller, or CPU | | `Qwen/Qwen3-VL-2B-Instruct` | 4.3 GB |
-
-Memory means GPU VRAM on CUDA and half the unified memory on Apple silicon.
-The model runs in bf16 where the GPU supports it and in fp16 on a T4. Any
-Hugging Face id can replace `auto`; `llm.model` may also be a text-only model.
-
-* Decoding is **greedy** (temperature 0) rather than the sampling the
-  checkpoints ship with, so re-running an ROI reproduces the same text on the
-  same device and dtype: two bf16 runs on Apple silicon were byte-identical.
-  A different dtype changes the text (fp16 and bf16 runs differed), and some
-  CUDA kernels are non-deterministic, which was not measured here.
-* The VLM receives **rendered views only** (orthophoto, RGB cloud, elevation,
-  slope, nDSM, segmentation) with captions carrying units and CRS. Its system
-  prompt forbids numbers outright and its response schema has no numeric
-  fields.
-* The LLM receives the Python-computed payload plus the VLM's qualitative
-  reading, and must keep **Measured / Observed / Inferred / Uncertain** apart.
-* Every result records which model ran, on which device and dtype, and why that
-  model was chosen (`runtime` in `reports/*.json`).
-* A local model that fails (for example out of memory) writes
-  `status: "failed"` with advice, overwriting any earlier result, so a stale
-  analysis is never shown as this run's. Hosted APIs remain available:
-  `provider: anthropic` (or `openai`), the model name, and the API key.
+`reports/*.json` の `runtime` にはモデル、デバイス、データ型、選択理由を記録します。ローカル推論が失敗すると、以前の結果を `status: "failed"` と対処方法で上書きします。
 
 ```bash
 python scripts/run_vlm.py --config configs/rokko.yaml
 python scripts/run_llm.py --config configs/rokko.yaml
-# Inspect exactly what would be sent, without running a model:
+# 入力だけを確認
 python scripts/run_vlm.py --config configs/rokko.yaml --render-only
 python scripts/run_llm.py --config configs/rokko.yaml --prompt-only
-# Check that a model fits and answers on this machine (loads it for real):
+# モデルを実際に読み込み、応答を確認
 RGF_TEST_LOCAL_MODEL=Qwen/Qwen3-VL-8B-Instruct python -m pytest -q -m local_model
 ```
 
-If a model download stalls at 0 B/s, set `HF_HUB_DISABLE_XET=1` and run again:
-it switches Hugging Face from the Xet transfer to plain HTTP, and the download
-resumes from the partial files.
+モデルのダウンロードが 0 B/s で止まった場合は、`HF_HUB_DISABLE_XET=1` を設定して再実行します。Xet から HTTP に切り替え、途中まで取得したファイルから再開します。
 
-## Resources
+### 空間検証と再現性
 
-Nothing assumes a particular GPU. `environment.make_resource_profile()`
-detects CPU, RAM, GPU and VRAM and derives tile size, batch size and point
-budgets; on out-of-memory the code walks a documented ladder — **batch size →
-tile size → point count → CPU**.
+空間検証は `python scripts/validate.py --config configs/rokko.yaml` で実行します。結果は `outputs/<roi>/metrics/validation.{json,md}` に保存します。六甲台では全 7 項目のうち 5 項目が合格し、DSM が必要な 2 項目は判定できませんでした。
 
-| Configuration | Behaviour on the default 2 × 2 km ROI |
-|---|---|
-| CPU only | works but slow: point cloud ML is the long step (1024 points per tile; a Colab CPU runtime took 3.2 h before the profile's point count was honoured), and the local VLM/LLM falls back to the 2B model |
-| Colab A100 80 GB | measured end to end: fusion 146 s, point cloud ML 526 s, VLM 87 s and LLM 54 s with the 8B model |
-| Colab T4 / L4 (14–24 GB) | the 4B model in fp16 / bf16; not measured on these GPUs |
-| Apple M-series (MPS) | used for this development run; segmentation ≈ 13 s |
-| RAM | ~4 GB peak; the fusion table is streamed tile by tile |
-| Disk | ~215 MB per ROI (112 MB of it the fusion Parquet) |
-| Local VLM/LLM | first run downloads the model: 17.5 GB (8B, A100) or 8.9 GB (4B, T4) |
+| 検証                           | 六甲台での結果                                       |
+| ------------------------------ | ---------------------------------------------------- |
+| V1 航空写真と GIS の位置合わせ | 建物の重なりが最大になるずれは 0.0 m                 |
+| V2 格子の一致                  | 4 種類のラスタが同じ原点と EPSG:6673 を使用          |
+| V3 DSM が DEM 以上か           | DSM 未設定のため `unavailable`                       |
+| V4 建物の位置で nDSM が高いか  | DSM 未設定のため `unavailable`                       |
+| V5 点群と航空写真の色の一致    | 161,604 点、未着色 0 点、相関係数 1.0000             |
+| V6 再実行時の一致              | 同じ環境で再計算した傾斜と斜面方位がビット単位で一致 |
+| SEG OSM 地物との照合           | 建物の再現率 0.78、道路の適合率 0.78                 |
 
-Downloads for the default ROI: 13 elevation tiles, 306 imagery tiles, 4
-Overpass queries — all cached under `data/raw/_cache`.
+V6 では、同一マシン内の比較に傾斜と斜面方位のバイト列から作る `bitwise_digest` を使います。マシンが異なる場合は、標高・傾斜・局所起伏の件数、平均、標準偏差を小数第 3 位に丸め、設定と格子を加えた `digest` を比較します。値が異なるときは `validation.json` の `digest_inputs` を項目ごとに確認できます。六甲台の `digest` は `5e8cd2bb14ce6077`、設定の識別値は `d7f8420a356ecdaa` です。
 
-## Limitations and known issues
+浮動小数点の末尾桁に誤差を加えた試験では 20 回すべてで `digest` が一致しました。範囲全体の標高が 1 cm 変わる場合、一部が 1 m 変わる場合、設定が変わる場合には値が変わります。地面がほぼ平らな箇所は、勾配が `1e-4`（約 0.006°）未満なら斜面方位を未定義とします。
 
-1. **No DSM by default** → no nDSM, no measured object heights, V3/V4
-   unavailable, three fusion rules skipped. This is the single biggest gap and
-   it is a data-availability problem, not a code one.
-2. **The elevation source is a regular grid, not raw LiDAR returns.** It cannot
-   show vegetation structure, wires or building façades.
-3. **Segmentation is out-of-region.** LoveDA transfers well but is not Japanese
-   imagery; no accuracy is claimed.
-4. **OSM completeness varies.** Building footprints are the roof outline and a
-   minority carry a height tag; `height_source` records where each came from.
-5. **Relation geometry is best-effort**: outer members are polygonised, inner
-   rings are not subtracted, so courtyard buildings are slightly over-sized.
-6. **Point cloud ML has no ground truth**, so its metrics are structural, not
-   accuracy.
-7. **Overpass is rate-limited** and its primary endpoint refused connections
-   during development; mirrors are configured and responses are cached.
-8. **The local VLM/LLM has run end to end on two machines.** On a Colab A100
-   80 GB the tier rule picked Qwen3-VL-8B in bf16: VLM 87 s, LLM 54 s, both
-   answers parsed, and every number in the report exists in the payload, with
-   the elevation range and the local relief correctly told apart. On Apple
-   silicon (4B, bf16) the VLM took 90 s and the LLM 5.5 min, passing the same
-   checks. The T4 path (4B in fp16) has not run on a T4; fp16 numerics were
-   checked by converting the 4B model to fp16 on the device: no NaN or garbled
-   output, and the answer parsed. (Loading *directly* as fp16 on Apple silicon
-   segfaults inside transformers' threaded weight conversion; the pipeline
-   loads bf16 there, so it is not affected.)
-9. **A small local model can mislabel a correct number.** In testing, the 4B
-   model quoted the local-relief maximum (50 m) as the area's elevation
-   difference (485 m). The payload now states the elevation range outright and
-   defines local relief; still read the Measured section against
-   `reports/analysis_payload.json`.
+同じ環境で再実行すると、MPS で分類した 16,160,400 セルがすべて一致しました。統合した 4,040,100 セルもルールごとの件数とクラスの割合が一致しました。分類タイルの角の重みを 0.0025 から 0.05 に修正した際は、クラスの境界にあるセルの分類が変わりました。該当するセルは全統合セルの約 0.005% です。GeoTIFF は実行日時 `created_utc` を含みます。再現性は画素値や指標の JSON で確認します。
 
-## Tests
+ローカル推論では温度 0 で最有力トークンを選びます。Apple シリコンの bf16 で 2 回実行した結果は同一でした。fp16 と bf16 では出力が異なり、一部の CUDA カーネルによる非決定性は未測定です。
+
+## 実行環境と所要時間
+
+CPU、RAM、GPU、VRAM に応じてタイルとバッチのサイズ、点数を決めます。メモリ不足時は、バッチ、タイル、点数の順に縮小し、それでも足りなければ CPU に切り替えます。
+
+| 環境             | 六甲台での実測・目安                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| Colab A100 80 GB | 統合 146 秒、点群学習 526 秒、8B（bf16）で VLM 87 秒・LLM 54 秒                                             |
+| Apple M シリーズ | MPS で画像分類約 13 秒、4B（bf16）で VLM 90 秒・LLM 5.5 分                                                  |
+| Colab T4 / L4    | 4B をそれぞれ fp16 / bf16 で使用。実機の所要時間は未測定                                                    |
+| CPU のみ         | 点群学習に時間がかかり、VLM と LLM は 2B を使用。Colab CPU では点数制限の適用前に 3.2 時間                  |
+| メモリ・ディスク | RAM はピーク約 4 GB、ディスクは 1 ROI 当たり約 215 MB（うち統合 Parquet は 112 MB）。初回は別途モデルを取得 |
+
+A100 と Apple シリコンでは、VLM と LLM の出力を所定の形式で読み取れました。報告の全数値が入力にあり、標高範囲と局所起伏を区別できていることも確認しました。T4 の fp16 動作は未確認です。Apple シリコンの試験では、読み込んだ 4B モデルを fp16 へ変換しても、NaN や文字化けなしで出力を読み取れました。この環境で初めから fp16 として読み込むと、transformers の重み変換が異常終了します。パイプラインでは bf16 で読み込みます。
+
+六甲台では、標高タイル 13 枚、航空写真タイル 306 枚、Overpass への照会結果 4 件を `data/raw/_cache` に保存します。Overpass は利用頻度に制限があります。開発時には主サーバーが接続を拒否したため、ミラーも設定しています。
+
+## ファイル構成
+
+| パス                                            | 内容                                             |
+| ----------------------------------------------- | ------------------------------------------------ |
+| `configs/rokko.yaml`                            | 取得 URL、座標系、しきい値、モデル ID などの設定 |
+| `src/rokko_geofusion/`                          | 処理本体                                         |
+| `scripts/`                                      | 工程別の CLI と `run_pipeline.py`                |
+| `notebooks/`                                    | `tools/build_notebook.py` で生成する Colab デモ  |
+| `data/raw/`、`data/interim/`、`data/processed/` | 入力と中間生成物                                 |
+| `outputs/<roi>/`                                | 図、指標、報告、ラスタ、点群                     |
+| `tests/`                                        | 単体テストと空間整合性の検証                     |
+
+出力先は対象範囲ごとに分かれます（六甲台では `outputs/rokkodai_34.72840_135.23480_r1000/`）。各成果物に付く `<name>.meta.json` で、座標系、出典、解像度、取得情報、処理条件、設定の識別値を確認できます。データと出力は Git の追跡対象外です。
+
+## テストと開発
 
 ```bash
-python -m pytest -q                    # everything
-python -m pytest -q -m "not network"   # offline only
-python -m pytest -q -m network         # upstream canaries
+pip install -e ".[dev]"
+python -m pytest -q
+python -m pytest -q -m "not network"
+python -m pytest -q -m network
 ruff check src scripts tests
 ```
 
-The suite covers CRS round-trips (sub-millimetre), grid nesting, tile
-arithmetic against verified indices, HTTP error classification, slope/aspect
-against analytic planes, sampler correctness, fusion rule priority, the OOM
-ladder, prompt contracts, and the rule that notebooks contain no logic.
+座標の往復変換（誤差 1 mm 未満）、格子の整合、タイル計算、地形計算、値のサンプリングを検証します。HTTP エラーの分類、統合ルールの優先順位、メモリ不足時の縮小手順、AI への入力条件も確認します。ノートブックに処理ロジックを置かないこともテストで検証します。
 
-## Licensing
+開発時のルールは [CLAUDE.md](CLAUDE.md) を参照してください。座標系を明示し、大規模な点群は分割して読み込みます。生データは上書きせず、外部仕様は確認した値を使います。各マイルストーンの完了時にすべてのテストを通します。
 
-The code is released under the [MIT License](LICENSE). The **data is not**: GSI elevation and imagery are subject to
-the GSI terms of use, and OpenStreetMap data is ODbL, which has share-alike
-obligations for derived databases — `fusion_cells.parquet` is one. Model
-weights carry their own licences. Check all of these before redistributing
-anything from `outputs/`.
+## ライセンス
 
-## Conventions for contributors
-
-See `CLAUDE.md`. The short version: processing logic never goes in a notebook;
-CRS is never implicit; large clouds are never loaded whole; raw data is never
-overwritten; external specifications are never guessed; and each milestone ends
-with the tests green.
+コードは [MIT ライセンス](LICENSE) です。標高と航空写真には国土地理院の利用規約、OpenStreetMap のデータには ODbL、モデルの重みには各モデルのライセンスが適用されます。派生データベースの `fusion_cells.parquet` には ODbL の継承条件が適用されます。`outputs/` の内容を再配布するときは、それぞれの条件を確認してください。
